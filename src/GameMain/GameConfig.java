@@ -20,6 +20,10 @@ public class GameConfig {
     public static final int CARD_X = (BOARD_WIDTH - CARD_WIDTH) / 2;    //Center
     public static final int CARD_Y = HUD_HEIGHT + (BOARD_HEIGHT - CARD_HEIGHT) / 2;
 
+    public static final double REVIVE_LEVEL_CHANCE = 1.0;
+    public static final double REVIVE_SPAWN_CHANCE = 1.0;
+    public static final int REVIVE_BLINK_TICKS = 20;
+
     private GameConfig(){
 
     }
