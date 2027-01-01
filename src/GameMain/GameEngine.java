@@ -14,6 +14,8 @@ import Enum.Direction;
 import createGrid.GridPosition;
 
 public class GameEngine {
+    private static final long REVIVE_RNG_SALT = 0x5EED_C4A7_1F2B_9D3AL;
+
     private final List<LevelMap> levels;
     private final AppleSpawner appleSpawner;
     private final Snake snake;
@@ -32,6 +34,13 @@ public class GameEngine {
     private String gameOverReason = "";         //Lose becuase touch yourself or touch the obstacle
 
     private boolean willEat = false;
+
+    private Random charm = new Random();
+    private boolean reviveEligibleThisLevel = false;
+    private boolean reviveSpawnedThisLevel = false;
+    private ReviveCharm activeReviveCharm = null;
+    private boolean hasReviveCharm = false;
+    private int reviveBlinkTicks = 0;
 
     private final ReplayRepository replayRepository;
     private final Recorder recorder = new Recorder();
@@ -61,10 +70,13 @@ public class GameEngine {
 
     public static String buildRuleVersion(){
         return String.format(Locale.ROOT,
-                "snake-r1|sz=%dx%d|len=%d|inc=%.4f|max=%.4f|gold=%.4f|r=%d|g=%d",
+                "snake-r2|sz=%dx%d|len=%d|inc=%.4f|max=%.4f|gold=%.4f|r=%d|g=%d|revE=%.4f|revS=%.4f|revB=%d",
                 GameConfig.GRID_COLS, GameConfig.GRID_ROWS, GameConfig.INITIAL_SNAKE_LENGTH,
                 GameConfig.SPEED_INCREMENT, GameConfig.MAX_TICK_RATE,
-                AppleSpawner.GOLDEN_APPLE_CHANCE, Apple.SCORE, GoldenApple.SCORE);
+                AppleSpawner.GOLDEN_APPLE_CHANCE, Apple.SCORE, GoldenApple.SCORE,
+                GameConfig.REVIVE_LEVEL_CHANCE,
+                GameConfig.REVIVE_SPAWN_CHANCE,
+                GameConfig.REVIVE_BLINK_TICKS);
     }
 
     public void queueDirection(Direction direction){
@@ -142,6 +154,11 @@ public class GameEngine {
     }
 
     private void step(){
+        //Tick-based blink countdown so replay pause and speed scaling stay deterministic
+        if (reviveBlinkTicks > 0){
+            reviveBlinkTicks--;
+        }
+
         if (mode == GameModeSystem.NORMAL){
             snake.executeNextDirection();
             recorder.recording(tickCount, snake.getDirection());
@@ -156,6 +173,10 @@ public class GameEngine {
 
         if (currentLevel.hasObstacleAt(nextHead)){
             tickCount++;
+            if (hasReviveCharm){
+                triggerRevive();
+                return;
+            }
             triggerGameOver("You Die");
             return;
         }
@@ -166,12 +187,21 @@ public class GameEngine {
         }
         if (snake.checkCollideWithSelf(nextHead, willEat)){
             tickCount++;
+            if (hasReviveCharm){
+                triggerRevive();
+                return;
+            }
             triggerGameOver("You eat yourself!!!");
             return;
         }
 
         snake.resetSnake(nextHead, willEat);
         tickCount++;
+
+        if (activeReviveCharm != null && activeReviveCharm.collidesWith(nextHead)){
+            hasReviveCharm = true;
+            activeReviveCharm = null;
+        }
 
         if (willEat){
             score += currentFood.getScoreValue();
@@ -185,6 +215,9 @@ public class GameEngine {
             }
             currentTickRate = Math.min(GameConfig.MAX_TICK_RATE, currentLevel.getBaseSpeed() + appleInLevel * GameConfig.SPEED_INCREMENT);
             spawnNextFood();
+            if (state == GameState.PLAYING){    //Roll 0.5% revive charm spawn after each eaten apple
+                spawnReviveCharm();
+            }
         }
     }
 
@@ -209,6 +242,7 @@ public class GameEngine {
 
         long seed = seedGenerator.nextLong();
         appleSpawner.reSeed(seed);
+        initReviveForLevel(seed); //Reset charm
         recorder.start(currentLevelIndx, currentLevel.getMapName(),currentLevel.getMapHash(),
                 ruleVersion, seed, levelStartScore);
 
@@ -216,8 +250,62 @@ public class GameEngine {
         spawnNextFood();
     }
 
+    private void initReviveForLevel(long seed){
+        this.charm = new Random(seed ^ REVIVE_RNG_SALT);
+        this.reviveEligibleThisLevel = this.charm.nextDouble() < GameConfig.REVIVE_LEVEL_CHANCE;
+        this.reviveSpawnedThisLevel = false;
+        this.activeReviveCharm = null;
+        this.hasReviveCharm = false;
+        this.reviveBlinkTicks = 0;
+    }
+
+    private void spawnReviveCharm(){
+        if (!reviveEligibleThisLevel || reviveSpawnedThisLevel || activeReviveCharm != null || hasReviveCharm){
+            return;
+        }
+        if (charm.nextDouble() >= GameConfig.REVIVE_SPAWN_CHANCE){
+            return;
+        }
+        List<GridPosition> freeCells = currentLevel.getFreeCells();
+        List<GridPosition> candidates = new ArrayList<>(freeCells.size());
+        for (GridPosition cell : freeCells){
+            if (!snake.occupies(cell) && (currentFood == null) || !currentFood.collidesWith(cell)){
+                candidates.add(cell);
+            }
+        }
+        if (candidates.isEmpty()){
+            return;
+        }
+        GridPosition chosen = candidates.get(charm.nextInt(candidates.size()));
+        activeReviveCharm = new ReviveCharm(chosen);
+        reviveSpawnedThisLevel = true;
+    }
+
+    private void triggerRevive(){
+        hasReviveCharm = false;
+        reviveBlinkTicks = GameConfig.REVIVE_BLINK_TICKS;
+        snake.reset(currentLevel.getSpawnHead(), GameConfig.INITIAL_SNAKE_LENGTH, Direction.RIGHT);
+
+        if (currentFood != null && isFoodOverlappingSnakeAtSpawn()){
+            spawnNextFood();
+        }
+    }
+
+    private boolean isFoodOverlappingSnakeAtSpawn(){
+        GridPosition head = currentLevel.getSpawnHead();
+        for (int i = 0; i < GameConfig.INITIAL_SNAKE_LENGTH; i++){
+            int sx = head.getX() - Direction.RIGHT.getDirectionX() * i;
+            int sy = head.getY() - Direction.RIGHT.getDirectionY() * i;
+            if (currentFood.collidesWith(new GridPosition(sx, sy))){
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void spawnNextFood(){
-        currentFood = appleSpawner.spawn(currentLevel, snake);
+        GridPosition charmPos = (activeReviveCharm == null) ? null : activeReviveCharm.getPosition();
+        currentFood = appleSpawner.spawn(currentLevel, snake, charmPos);
         if (currentFood == null){
             triggerLevelCleared();
         }
@@ -298,6 +386,7 @@ public class GameEngine {
         this.gameOverReason = "";
 
         this.appleSpawner.reSeed(data.getRandomSeed());
+        initReviveForLevel(data.getRandomSeed());
         this.player.load(data);
         this.snake.reset(currentLevel.getSpawnHead(), GameConfig.INITIAL_SNAKE_LENGTH, Direction.RIGHT);
         spawnNextFood();
@@ -398,4 +487,17 @@ public class GameEngine {
     public String getReplayDesyncMessage() {
         return replayDesynMess;
     }
+
+    public ReviveCharm getActiveReviveCharm(){
+        return activeReviveCharm;
+    }
+
+    public boolean isHasReviveCharm() {
+        return hasReviveCharm;
+    }
+
+    public int getReviveBlinkTicks() {
+        return reviveBlinkTicks;
+    }
+
 }
