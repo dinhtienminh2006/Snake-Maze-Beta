@@ -22,11 +22,11 @@ public final class AppleSpawner {
         this.random = Objects.requireNonNull(random, "random must not be null");
     }
 
-    public FoodClass spawn(LevelMap level, Snake snake){
+    public FoodClass spawn(LevelMap level, Snake snake, GridPosition excludedCell){
         List<GridPosition> freeCells = level.getFreeCells();
         List<GridPosition> candidates = new ArrayList<> (freeCells.size());
         for (GridPosition cell : freeCells){
-            if (!snake.occupies(cell)){
+            if (!snake.occupies(cell) && (excludedCell == null || !cell.equals(excludedCell))){
                 candidates.add(cell);
             }
         }
@@ -37,6 +37,10 @@ public final class AppleSpawner {
         //Upcasting and polymorphism
         return random.nextDouble() < GOLDEN_APPLE_CHANCE ? new GoldenApple(choosen) : new Apple(choosen);
 
+    }
+
+    public FoodClass spawn(LevelMap level, Snake snake){
+        return spawn(level, snake, null);
     }
 
     public void reSeed(long seed){
