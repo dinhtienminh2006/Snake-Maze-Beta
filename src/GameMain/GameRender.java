@@ -1,6 +1,7 @@
 package GameMain;
 import java.awt.*;
 
+import Entity.ReviveCharm;
 import ReplaySystem.GameModeSystem;
 import UI.*;
 import java.util.*;
@@ -65,25 +66,6 @@ public class GameRender {
 
         int x = 16;
         LevelMap level = engine.getCurrentLevel();
-        String levelText = "lEVEL " + (engine.getCurrentLevelIndx() + 1) + "/" + engine.getTotalLevels() + " • " + level.getMapName();
-        g.setColor(MUTED_TEXT);
-        g.drawString(levelText, x, baselineY);
-        x += fm.stringWidth(levelText) + 18;
-
-        String appleText = "Apple: " + engine.getAppleInLevel() + "/" + level.getTargetApple();
-        g.setColor(APPLE_COUNT_TEXT);
-        g.drawString(appleText, x, baselineY);
-        x += fm.stringWidth(appleText) + 16;
-
-        String scoreText = "Points: " + engine.getScore();
-        g.setColor(Color.WHITE);
-        g.drawString(scoreText, x, baselineY);
-        x += fm.stringWidth(scoreText) + 16;
-
-        String bestText = "Your Record: " + engine.getTotalScore();
-        g.setColor(YOUR_BEST_TEXT);
-        g.drawString(bestText, x, baselineY);
-
         String fpsText = "FPS: " + currentFps;
         Color fpsColor = currentFps >= 50
                 ? FPS_GREATER_THAN_50
@@ -96,6 +78,13 @@ public class GameRender {
         int tpsX = fpsX - 16 - fm.stringWidth(tpsText);
         g.setColor(new Color(125, 211, 252));
         g.drawString(tpsText, tpsX, baselineY);
+
+        if (engine.isHasReviveCharm()) {
+            int iconSize = 20;
+            int charmX = tpsX - 16 - iconSize;
+            int charmY = (GameConfig.HUD_HEIGHT - iconSize) / 2;
+            ReviveCharm.drawIcon(g, charmX, charmY, iconSize);
+        }
 
         if (engine.getMode() == GameModeSystem.REPLAY){
             String badge = String.format("REPLAY • %.1fx", engine.getReplaySpeedMultiplier());
@@ -115,6 +104,25 @@ public class GameRender {
 
             g.setColor(Color.WHITE);
             g.drawString("Points: " + engine.getScore(), x, baselineY);
+        } else {
+            String levelText = "lEVEL " + (engine.getCurrentLevelIndx() + 1) + "/" + engine.getTotalLevels() + " • " + level.getMapName();
+            g.setColor(MUTED_TEXT);
+            g.drawString(levelText, x, baselineY);
+            x += fm.stringWidth(levelText) + 18;
+
+            String appleText = "Apple: " + engine.getAppleInLevel() + "/" + level.getTargetApple();
+            g.setColor(APPLE_COUNT_TEXT);
+            g.drawString(appleText, x, baselineY);
+            x += fm.stringWidth(appleText) + 16;
+
+            String scoreText = "Points: " + engine.getScore();
+            g.setColor(Color.WHITE);
+            g.drawString(scoreText, x, baselineY);
+            x += fm.stringWidth(scoreText) + 16;
+
+            String bestText = "Your Record: " + engine.getTotalScore();
+            g.setColor(YOUR_BEST_TEXT);
+            g.drawString(bestText, x, baselineY);
         }
     }
 
@@ -137,10 +145,25 @@ public class GameRender {
         if (engine.getCurrentFood() != null) {
             renderQueue.add(engine.getCurrentFood());
         }
-        renderQueue.add(engine.getSnake());
+        if (engine.getActiveReviveCharm() != null){
+            renderQueue.add(engine.getActiveReviveCharm());
+        }
 
         for (Renderable entity : renderQueue) {
             entity.render(g, GameConfig.TILE_SIZE);
+        }
+
+        int blinkTicks = engine.getReviveBlinkTicks();
+        if (blinkTicks > 0 && blinkTicks % 2 == 0){
+            Composite oldComposite = g.getComposite();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.30f));
+            try{
+                engine.getSnake().render(g, GameConfig.TILE_SIZE);
+            } finally {
+                g.setComposite(oldComposite);
+            }
+        } else {
+            engine.getSnake().render(g, GameConfig.TILE_SIZE);
         }
 
         if (engine.getMode() == GameModeSystem.REPLAY && engine.getState() == GameState.PLAYING){
