@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.List;
 import java.util.zip.CRC32;
 
+import Entity.PortalFlash;
 import UI.*;
 import createGrid.GridPosition;
 import GameMain.GameConfig;
@@ -20,9 +21,17 @@ public final class LevelMap {
     private final int targetApple;
     private final Color obstacleColor;
     private final String mapHash;
+    private final List<PortalFlash> portal;
+    private final Set<GridPosition> portalPosition;
+    private final Map<GridPosition, GridPosition> portalLookUp;
 
     public LevelMap(String mapName, Set<GridPosition> rawObstacles, GridPosition spawnHead,
                     double baseSpeed, int targetApple, Color obstacleColor){
+        this(mapName, rawObstacles, spawnHead, baseSpeed, targetApple, obstacleColor, Collections.emptyList());
+    }
+
+    public LevelMap(String mapName, Set<GridPosition> rawObstacles, GridPosition spawnHead,
+                    double baseSpeed, int targetApple, Color obstacleColor, List<PortalFlash> rawPortal){
         if (targetApple <= 0 || baseSpeed <= 0){
             throw new IllegalArgumentException("target apple and base speed  must > 0");
         }
@@ -40,6 +49,22 @@ public final class LevelMap {
             }
         }
 
+        List<PortalFlash> validPortal = new ArrayList<>();
+        Set<GridPosition> allPortalCells = new HashSet<>();
+        Map<GridPosition, GridPosition> lookup = new HashMap<>();
+        if (rawPortal != null){
+            for (PortalFlash portal : rawPortal){
+                GridPosition a = portal.getNodeA();
+                GridPosition b = portal.getNodeB();
+
+                lookup.put(a, b);
+                if (portal.isBidirectional()){
+                    lookup.put(b, a);
+                }
+                validPortal.add(portal);
+            }
+        }
+
         List<GridPosition> openCells = new ArrayList<>();
         for (int y  = 0; y < GameConfig.GRID_ROWS; y++){
             for (int x = 0; x < GameConfig.GRID_COLS; x++){
@@ -52,6 +77,9 @@ public final class LevelMap {
         this.obstaclePositions = Collections.unmodifiableSet(validObstacles);
         this.obstacles = Collections.unmodifiableList(obstacleObjects);
         this.freeCells = Collections.unmodifiableList(openCells);
+        this.portal = Collections.unmodifiableList(validPortal);
+        this.portalPosition = Collections.unmodifiableSet(allPortalCells);
+        this.portalLookUp = Collections.unmodifiableMap(lookup);
         validateSpawn();
         this.mapHash = computeMapHash();
     }
@@ -68,11 +96,21 @@ public final class LevelMap {
                 crc.update(obstaclePositions.contains(new GridPosition(x, y)) ? 1 : 0);
             }
         }
+        //Include portals and directionality so replay detects any portal layout change
+        StringBuilder portalMeta = new StringBuilder();
+        portalMeta.append("|p=").append(portal.size());
+        for (PortalFlash p : portal) {
+            portalMeta.append(';')
+                    .append(p.getNodeA().getX()).append(',').append(p.getNodeA().getY())
+                    .append(p.isBidirectional() ? "<->" : "->")
+                    .append(p.getNodeB().getX()).append(',').append(p.getNodeB().getY());
+        }
+        crc.update(portalMeta.toString().getBytes(StandardCharsets.UTF_8));
         return String.format("%08x", crc.getValue());
     }
 
     private boolean isInBound(GridPosition pos){
-        return pos.getX() >= 0 && pos.getY() < GameConfig.GRID_COLS
+        return pos.getX() >= 0 && pos.getX() < GameConfig.GRID_COLS
                 && pos.getY() >= 0 && pos.getY() < GameConfig.GRID_ROWS;
     }
 
@@ -126,6 +164,14 @@ public final class LevelMap {
 
     public String getMapHash(){
         return mapHash;
+    }
+
+    public List<PortalFlash> getPortal() {
+        return portal;
+    }
+
+    public GridPosition getPortalDestination(GridPosition pos){
+        return portalLookUp.get(pos);
     }
 }
 
