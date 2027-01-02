@@ -70,7 +70,7 @@ public class GameEngine {
 
     public static String buildRuleVersion(){
         return String.format(Locale.ROOT,
-                "snake-r2|sz=%dx%d|len=%d|inc=%.4f|max=%.4f|gold=%.4f|r=%d|g=%d|revE=%.4f|revS=%.4f|revB=%d",
+                "snake-r3|sz=%dx%d|len=%d|inc=%.4f|max=%.4f|gold=%.4f|r=%d|g=%d|revE=%.4f|revS=%.4f|revB=%d",
                 GameConfig.GRID_COLS, GameConfig.GRID_ROWS, GameConfig.INITIAL_SNAKE_LENGTH,
                 GameConfig.SPEED_INCREMENT, GameConfig.MAX_TICK_RATE,
                 AppleSpawner.GOLDEN_APPLE_CHANCE, Apple.SCORE, GoldenApple.SCORE,
@@ -170,6 +170,10 @@ public class GameEngine {
         }
 
         GridPosition nextHead = snake.computeNextHead(GameConfig.GRID_COLS, GameConfig.GRID_ROWS);
+        GridPosition portalExit = currentLevel.getPortalDestination(nextHead);
+        if (portalExit != null){
+            nextHead = portalExit;
+        }
 
         if (currentLevel.hasObstacleAt(nextHead)){
             tickCount++;

@@ -142,6 +142,7 @@ public class GameRender {
 
         renderQueue.clear();
         renderQueue.addAll(engine.getCurrentLevel().getObstacles());
+        renderQueue.addAll(engine.getCurrentLevel().getPortal());
         if (engine.getCurrentFood() != null) {
             renderQueue.add(engine.getCurrentFood());
         }
